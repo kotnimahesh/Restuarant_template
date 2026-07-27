@@ -1,0 +1,354 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Tenant {
+  id        String   @id @default(uuid())
+  name      String
+  slug      String   @unique
+  status    String   @default("active")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  deletedAt DateTime?
+
+  users       User[]
+  roles       Role[]
+  permissions Permission[]
+  restaurants Restaurant[]
+  orders      Order[]
+  payments    Payment[]
+  auditLogs   AuditLog[]
+}
+
+model User {
+  id              String    @id @default(uuid())
+  tenantId        String
+  tenant          Tenant    @relation(fields: [tenantId], references: [id])
+  firstName       String
+  lastName        String
+  email           String
+  phone           String?
+  passwordHash    String
+  isActive        Boolean   @default(true)
+  emailVerifiedAt DateTime?
+  lastLoginAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  roles         UserRole[]
+  orders        Order[]
+  notifications Notification[]
+  auditLogs     AuditLog[]
+  addresses     Address[]
+
+  @@unique([tenantId, email])
+}
+
+model Role {
+  id          String   @id @default(uuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+  name        String
+  slug        String
+  description String?
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  deletedAt   DateTime?
+
+  permissions RolePermission[]
+  users       UserRole[]
+
+  @@unique([tenantId, slug])
+}
+
+model Permission {
+  id          String   @id @default(uuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+  code        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  deletedAt   DateTime?
+
+  roles RolePermission[]
+
+  @@unique([tenantId, code])
+}
+
+model UserRole {
+  userId    String
+  roleId    String
+  user      User    @relation(fields: [userId], references: [id])
+  role      Role    @relation(fields: [roleId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@id([userId, roleId])
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id])
+  permission   Permission @relation(fields: [permissionId], references: [id])
+  createdAt    DateTime   @default(now())
+
+  @@id([roleId, permissionId])
+}
+
+model Restaurant {
+  id                 String   @id @default(uuid())
+  tenantId           String
+  tenant             Tenant   @relation(fields: [tenantId], references: [id])
+  name               String
+  slug               String
+  description        String?
+  cuisineType        String?
+  status             String   @default("active")
+  deliveryFeeCents   Int      @default(0)
+  minimumOrderCents  Int      @default(0)
+  prepTimeMinutes    Int      @default(25)
+  rating             Decimal? @db.Decimal(2, 1)
+  isOpen             Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  deletedAt          DateTime?
+
+  categories Category[]
+  menuItems  MenuItem[]
+  inventory  Inventory[]
+  orders     Order[]
+  addresses  Address[]
+  coupons    Coupon[]
+
+  @@unique([tenantId, slug])
+}
+
+model Category {
+  id                String    @id @default(uuid())
+  tenantId          String
+  restaurantId      String
+  parentCategoryId  String?
+  name              String
+  slug              String
+  sortOrder         Int       @default(0)
+  isActive          Boolean   @default(true)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  deletedAt         DateTime?
+
+  restaurant        Restaurant @relation(fields: [restaurantId], references: [id])
+  parentCategory    Category?  @relation("CategoryHierarchy", fields: [parentCategoryId], references: [id])
+  childCategories   Category[] @relation("CategoryHierarchy")
+  menuItems         MenuItem[]
+
+  @@unique([tenantId, restaurantId, slug])
+}
+
+model MenuItem {
+  id               String    @id @default(uuid())
+  tenantId         String
+  restaurantId     String
+  categoryId       String?
+  name             String
+  slug             String
+  description      String?
+  priceCents       Int
+  imageUrl         String?
+  isAvailable      Boolean   @default(true)
+  prepTimeMinutes  Int       @default(10)
+  calories         Int?
+  allergens        String[]
+  tags             String[]
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  deletedAt        DateTime?
+
+  restaurant       Restaurant @relation(fields: [restaurantId], references: [id])
+  category         Category?  @relation(fields: [categoryId], references: [id])
+  inventory        Inventory?
+  orderItems       OrderItem[]
+
+  @@unique([tenantId, restaurantId, slug])
+}
+
+model Inventory {
+  id               String    @id @default(uuid())
+  tenantId         String
+  restaurantId     String
+  menuItemId       String    @unique
+  stockQuantity    Int       @default(0)
+  reorderLevel     Int       @default(5)
+  unit             String    @default("unit")
+  lastRestockedAt  DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  deletedAt        DateTime?
+
+  restaurant       Restaurant @relation(fields: [restaurantId], references: [id])
+  menuItem         MenuItem   @relation(fields: [menuItemId], references: [id])
+}
+
+model Address {
+  id           String    @id @default(uuid())
+  tenantId     String
+  userId       String?
+  restaurantId String?
+  label        String
+  line1        String
+  line2        String?
+  city         String
+  state        String
+  postalCode   String
+  country      String    @default("IN")
+  latitude     Decimal?  @db.Decimal(9, 6)
+  longitude    Decimal?  @db.Decimal(9, 6)
+  isDefault    Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  user         User?       @relation(fields: [userId], references: [id])
+  restaurant   Restaurant? @relation(fields: [restaurantId], references: [id])
+  orders       Order[]
+}
+
+model Coupon {
+  id                  String    @id @default(uuid())
+  tenantId            String
+  restaurantId        String?
+  code                String
+  description         String?
+  discountType        String
+  discountValue       Int
+  minOrderValueCents Int       @default(0)
+  maxDiscountCents   Int?
+  startsAt           DateTime  @default(now())
+  expiresAt          DateTime
+  usageLimit         Int?
+  usedCount          Int       @default(0)
+  isActive           Boolean   @default(true)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  deletedAt          DateTime?
+
+  restaurant Restaurant? @relation(fields: [restaurantId], references: [id])
+  orders     Order[]
+
+  @@unique([tenantId, code])
+}
+
+model Order {
+  id                String        @id @default(uuid())
+  tenantId          String
+  userId            String
+  restaurantId      String
+  addressId         String?
+  couponId          String?
+  status            String        @default("pending")
+  paymentStatus     String        @default("pending")
+  deliveryType      String        @default("delivery")
+  notes             String?
+  subtotalCents     Int           @default(0)
+  discountCents     Int           @default(0)
+  taxCents          Int           @default(0)
+  deliveryFeeCents  Int           @default(0)
+  serviceFeeCents   Int           @default(0)
+  totalCents        Int           @default(0)
+  placedAt          DateTime      @default(now())
+  acceptedAt        DateTime?
+  readyAt           DateTime?
+  deliveredAt       DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  deletedAt         DateTime?
+
+  tenant      Tenant      @relation(fields: [tenantId], references: [id])
+  user        User        @relation(fields: [userId], references: [id])
+  restaurant  Restaurant  @relation(fields: [restaurantId], references: [id])
+  address     Address?    @relation(fields: [addressId], references: [id])
+  coupon      Coupon?     @relation(fields: [couponId], references: [id])
+  items       OrderItem[]
+  payments    Payment[]
+}
+
+model OrderItem {
+  id                  String    @id @default(uuid())
+  tenantId            String
+  orderId             String
+  menuItemId          String
+  quantity            Int
+  unitPriceCents      Int
+  totalPriceCents    Int
+  specialInstructions String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  deletedAt           DateTime?
+
+  order     Order     @relation(fields: [orderId], references: [id])
+  menuItem  MenuItem  @relation(fields: [menuItemId], references: [id])
+}
+
+model Payment {
+  id                  String    @id @default(uuid())
+  tenantId            String
+  orderId             String
+  provider            String
+  providerReference   String?
+  method              String
+  amountCents         Int
+  currency            String    @default("INR")
+  status              String    @default("pending")
+  paidAt              DateTime?
+  failureReason       String?
+  metadata            Json
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  deletedAt           DateTime?
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id])
+  order   Order   @relation(fields: [orderId], references: [id])
+}
+
+model Notification {
+  id           String    @id @default(uuid())
+  tenantId     String
+  userId       String
+  type         String
+  title        String
+  body         String
+  channel      String    @default("in_app")
+  isRead       Boolean   @default(false)
+  entityType   String?
+  entityId     String?
+  createdAt    DateTime  @default(now())
+  readAt       DateTime?
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  user User @relation(fields: [userId], references: [id])
+}
+
+model AuditLog {
+  id           String    @id @default(uuid())
+  tenantId     String
+  userId       String?
+  action       String
+  entityType   String
+  entityId     String
+  beforeState  Json?
+  afterState   Json?
+  ipAddress    String?
+  userAgent    String?
+  createdAt    DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  user   User?  @relation(fields: [userId], references: [id])
+}
